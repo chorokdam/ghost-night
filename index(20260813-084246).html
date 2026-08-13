@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#08072b">
+<title>Ghost Night Adventure</title>
+<meta name="description" content="귀여운 유령이 별과 하트를 모으며 점점 투명해지는 세로형 모바일 웹게임">
+<meta property="og:title" content="Ghost Night Adventure">
+<meta property="og:description" content="별 +10점, 하트 +50점! 점수를 모을수록 유령이 투명해져요.">
+<meta property="og:image" content="preview.png">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#05041c;font-family:ui-rounded,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;touch-action:none}
+body{display:grid;place-items:center}
+#wrap{position:relative;width:min(100vw,calc(100vh * .5625));height:min(100vh,calc(100vw / .5625));overflow:hidden;background:#09072b;box-shadow:0 0 50px #0008}
+@supports(height:100dvh){#wrap{width:min(100vw,calc(100dvh * .5625));height:min(100dvh,calc(100vw / .5625))}}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.glass{background:linear-gradient(180deg,#ffffff20,#ffffff0b);border:1px solid #a37cff55;box-shadow:inset 0 1px #ffffff35,0 6px 18px #0005;backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
+#top{position:absolute;z-index:5;top:max(10px,env(safe-area-inset-top));left:10px;right:10px;display:grid;grid-template-columns:45px 1fr 105px;gap:8px;align-items:start;color:#fff;pointer-events:none}
+#pause{pointer-events:auto;width:45px;height:45px;border:0;border-radius:14px;color:#fff;font-size:20px}
+#score{text-align:center;text-shadow:0 2px 8px #000}.label{font-size:12px;letter-spacing:1px;color:#d7c9ff;font-weight:800}.big{font-size:34px;line-height:35px;font-weight:950}.best{font-size:13px;font-weight:800;color:#9e69ff}
+.counters{display:grid;gap:6px}.counter{height:34px;border-radius:15px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:900;font-size:14px}
+#bottom{position:absolute;z-index:5;left:10px;right:10px;bottom:max(9px,calc(env(safe-area-inset-bottom) + 5px));color:#eee8ff}
+#panel{border-radius:20px;padding:10px 13px 9px}
+.row{display:flex;align-items:center;gap:9px}.miniGhost{font-size:26px}.opLabel{font-size:12px;font-weight:850}.pct{margin-left:auto;font-size:13px;font-weight:900}
+.bar{height:10px;background:#33285d;border-radius:99px;overflow:hidden;margin:5px 0 7px}.fill{height:100%;width:100%;background:linear-gradient(90deg,#df51ff,#9e5bff);border-radius:99px}
+.legend{text-align:center;font-size:11px;line-height:1.4;color:#d9d1ee}
+#hint{margin:7px auto 0;width:max-content;max-width:94%;padding:7px 15px;border:1px dashed #a353e5;border-radius:999px;font-size:11px;font-weight:800;color:#c47cff}
+#intro{position:absolute;z-index:10;inset:0;display:grid;place-items:center;padding:22px;background:#05041c77;backdrop-filter:blur(4px)}
+.card{width:min(92%,410px);padding:24px 20px;border-radius:25px;text-align:center;color:white}.card h1{font-size:31px;margin:0 0 8px}.card p{font-size:14px;line-height:1.55}.start{border:0;border-radius:16px;background:#8051c7;color:white;font-size:17px;font-weight:900;padding:12px 22px;box-shadow:0 5px 0 #51337f}.small{font-size:11px!important;opacity:.7}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="g"></canvas>
+<div id="top">
+ <button id="pause" class="glass">Ⅱ</button>
+ <div id="score"><div class="label">SCORE</div><div class="big" id="scoreN">0</div><div><span class="best">BEST</span> <span id="bestN">0</span></div></div>
+ <div class="counters"><div class="counter glass">⭐ <span id="starsN">0</span></div><div class="counter glass">💜 <span id="heartsN">0</span></div></div>
+</div>
+<div id="bottom">
+ <div id="panel" class="glass">
+  <div class="row"><div class="miniGhost">👻</div><div class="opLabel">투명도</div><div class="pct" id="pct">100%</div></div>
+  <div class="bar"><div class="fill" id="fill"></div></div>
+  <div class="legend">⭐ 별 +10점　|　💜 하트 +50점<br>점수를 모을수록 유령이 투명해져요!</div>
+ </div>
+ <div id="hint">↕ ☝ 터치 / 드래그로 위아래 이동</div>
+</div>
+<div id="intro"><div class="card glass"><h1>Ghost Night Adventure</h1><p>밤하늘을 둥둥 떠다니며<br><b>별과 하트</b>를 모아보세요.<br>점수가 오를수록 유령이 점점 투명해집니다.</p><button class="start" id="start">게임 시작</button><p class="small">모바일: 터치·드래그　PC: 마우스·방향키</p></div></div>
+</div>
+<script>
+const wrap=document.getElementById('wrap'),cv=document.getElementById('g'),x=cv.getContext('2d');
+let W=540,H=960,S=1,DPR=1,running=false,paused=false,last=0,score=0,starsGot=0,heartsGot=0,best=+(localStorage.ghostBest||0),spawn=0,speed=2.0;
+const p={x:165,y:470,r:35,targetY:470,alpha:1,phase:0};
+let items=[],platforms=[],sparkles=[],bgstars=[],clouds=[];
+const scoreN=document.getElementById('scoreN'),bestN=document.getElementById('bestN'),starsN=document.getElementById('starsN'),heartsN=document.getElementById('heartsN'),pct=document.getElementById('pct'),fill=document.getElementById('fill'),intro=document.getElementById('intro');
+bestN.textContent=best;
+function resize(){let r=wrap.getBoundingClientRect();DPR=Math.min(devicePixelRatio||1,2);S=r.width/540;W=540;H=r.height/S;cv.width=Math.round(r.width*DPR);cv.height=Math.round(r.height*DPR);x.setTransform(DPR*S,0,0,DPR*S,0,0);p.y=Math.min(p.y,H-180);p.targetY=p.y}
+addEventListener('resize',()=>{resize();draw(performance.now())});resize();
+function reset(){
+ score=starsGot=heartsGot=0;speed=2;spawn=0;items=[];platforms=[];sparkles=[];bgstars=[];clouds=[];Object.assign(p,{x:165,y:H*.50,targetY:H*.50,alpha:1,phase:0});
+ for(let i=0;i<65;i++)bgstars.push({x:Math.random()*W,y:Math.random()*H,s:.5+Math.random()*1.4,a:.2+Math.random()*.7});
+ for(let i=0;i<5;i++)clouds.push({x:Math.random()*W,y:120+Math.random()*(H-280),w:70+Math.random()*80,v:.08+Math.random()*.08});
+ for(let i=0;i<5;i++)platforms.push({x:160+i*150,y:190+Math.random()*(H-390),w:100+Math.random()*30});
+ updateHUD();
+}
+function updateHUD(){scoreN.textContent=score;starsN.textContent=starsGot;heartsN.textContent=heartsGot;let op=Math.max(28,100-score*.035);p.alpha=op/100;pct.textContent=Math.round(op)+'%';fill.style.width=op+'%';if(score>best){best=score;localStorage.ghostBest=best;bestN.textContent=best}}
+function bg(t){
+ let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#06072b');g.addColorStop(.58,'#11094a');g.addColorStop(1,'#16074c');x.fillStyle=g;x.fillRect(0,0,W,H);
+ for(const s of bgstars){x.globalAlpha=s.a+.15*Math.sin(t*.002+s.x);x.fillStyle='#c9b7ff';x.beginPath();x.arc(s.x,s.y,s.s,0,Math.PI*2);x.fill()}x.globalAlpha=1;
+ // crescent
+ x.shadowColor='#fff0bc';x.shadowBlur=16;x.fillStyle='#fff2c9';x.beginPath();x.arc(W-80,155,36,0,Math.PI*2);x.fill();x.shadowBlur=0;x.fillStyle='#08072f';x.beginPath();x.arc(W-62,141,37,0,Math.PI*2);x.fill();
+ for(const c of clouds){c.x-=c.v;if(c.x+c.w<0)c.x=W+c.w;x.globalAlpha=.17;x.fillStyle='#5e2c96';x.beginPath();x.ellipse(c.x,c.y,c.w,22,0,0,Math.PI*2);x.fill()}x.globalAlpha=1;
+ // haunted skyline
+ x.fillStyle='#050519';x.beginPath();x.moveTo(0,H-90);for(let q=0;q<W;q+=45)x.lineTo(q,H-90-(q%90?18:42));x.lineTo(W,H);x.lineTo(0,H);x.fill();
+ // castle
+ x.fillStyle='#07061d';x.fillRect(W-125,H-190,85,105);x.fillRect(W-112,H-240,25,70);x.fillRect(W-70,H-220,22,55);
+ x.fillStyle='#ffd74e';for(const q of [[W-103,H-205],[W-61,H-190],[W-88,H-145]])x.fillRect(q[0],q[1],7,13);
+}
+function platform(o){
+ x.save();x.shadowColor='#7c43e8';x.shadowBlur=10;x.fillStyle='#1b123b';x.fillRect(o.x,o.y,o.w,23);x.fillStyle='#7040a8';x.beginPath();x.roundRect(o.x,o.y-6,o.w,14,6);x.fill();x.fillStyle='#542b8a';for(let i=8;i<o.w;i+=25){x.beginPath();x.moveTo(o.x+i,o.y+6);x.lineTo(o.x+i+7,o.y+22+Math.random()*8);x.lineTo(o.x+i+15,o.y+6);x.fill()}x.restore();
+}
+function ghost(t){
+ p.phase+=.08;let bob=Math.sin(p.phase)*3;x.save();x.globalAlpha=p.alpha;x.translate(p.x,p.y+bob);x.shadowColor='#c7aaff';x.shadowBlur=18;x.fillStyle='#eee9f5';
+ x.beginPath();x.moveTo(-34,25);x.bezierCurveTo(-39,-15,-24,-47,0,-48);x.bezierCurveTo(27,-47,39,-14,35,25);x.quadraticCurveTo(28,39,19,28);x.quadraticCurveTo(10,43,0,29);x.quadraticCurveTo(-10,43,-20,29);x.quadraticCurveTo(-29,40,-34,25);x.fill();
+ x.shadowBlur=0;x.fillStyle='#161027';x.beginPath();x.arc(-12,-13,5,0,Math.PI*2);x.arc(12,-13,5,0,Math.PI*2);x.fill();x.strokeStyle='#161027';x.lineWidth=2;x.beginPath();x.arc(0,1,7,.15,Math.PI-.15);x.stroke();x.restore();x.globalAlpha=1;
+}
+function drawItem(o){
+ x.save();x.translate(o.x,o.y);x.shadowBlur=18;
+ if(o.type==='star'){x.shadowColor='#ffd642';x.fillStyle='#ffd84f';x.beginPath();for(let i=0;i<10;i++){let a=-Math.PI/2+i*Math.PI/5,r=i%2?8:18;i?x.lineTo(Math.cos(a)*r,Math.sin(a)*r):x.moveTo(Math.cos(a)*r,Math.sin(a)*r)}x.closePath();x.fill()}
+ else{x.shadowColor='#d84dff';x.fillStyle='#b94cff';x.beginPath();x.moveTo(0,16);x.bezierCurveTo(-34,-4,-18,-25,0,-11);x.bezierCurveTo(18,-25,34,-4,0,16);x.fill()}
+ x.restore();
+}
+function burst(px,py,col){for(let i=0;i<14;i++)sparkles.push({x:px,y:py,vx:(Math.random()-.5)*3,vy:(Math.random()-.5)*3,l:30,c:col})}
+function update(dt){
+ let f=Math.min(2,dt/16.67);p.y+=(p.targetY-p.y)*.15*f;p.y=Math.max(110,Math.min(H-175,p.y));
+ spawn-=dt;if(spawn<=0){let heart=Math.random()<.22;items.push({x:W+35,y:120+Math.random()*(H-300),r:20,type:heart?'heart':'star'});spawn=650+Math.random()*500}
+ speed=2+Math.min(3,score/800);
+ for(const o of items)o.x-=speed*f;items=items.filter(o=>o.x>-50&&!o.dead);
+ for(const q of platforms){q.x-=speed*.45*f;if(q.x+q.w<0){q.x=W+80+Math.random()*180;q.y=160+Math.random()*(H-360)}}
+ for(const o of items)if(!o.dead&&Math.hypot(p.x-o.x,p.y-o.y)<p.r+o.r){o.dead=true;if(o.type==='star'){score+=10;starsGot++;sfx('star');burst(o.x,o.y,'#ffe05a')}else{score+=50;heartsGot++;sfx('heart');burst(o.x,o.y,'#d75cff')}updateHUD()}
+ for(const q of sparkles){q.x+=q.vx;q.y+=q.vy;q.l--}sparkles=sparkles.filter(q=>q.l>0);
+}
+function draw(t){bg(t);for(const q of platforms)platform(q);for(const o of items)drawItem(o);for(const q of sparkles){x.globalAlpha=q.l/30;x.fillStyle=q.c;x.beginPath();x.arc(q.x,q.y,2.5,0,Math.PI*2);x.fill()}x.globalAlpha=1;ghost(t)}
+let ac=null,master=null,mg=null,sg=null,musicTimer=null,musicStep=0;
+function audio(){try{if(!ac){ac=new (AudioContext||webkitAudioContext)();master=ac.createGain();mg=ac.createGain();sg=ac.createGain();master.gain.value=.75;mg.gain.value=.10;sg.gain.value=.32;mg.connect(master);sg.connect(master);master.connect(ac.destination)}if(ac.state==='suspended')ac.resume()}catch(e){}}
+function note(freq,d=.1,type='sine',vol=.1,delay=0,music=false){audio();if(!ac)return;let o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(vol,ac.currentTime+delay);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+delay+d);o.connect(g);g.connect(music?mg:sg);o.start(ac.currentTime+delay);o.stop(ac.currentTime+delay+d+.02)}
+function sfx(k){if(k==='star'){note(760,.07,'triangle',.14);note(1050,.1,'sine',.1,.04)}else{note(590,.08,'triangle',.13);note(790,.09,'triangle',.12,.04);note(1080,.12,'sine',.09,.08)}}
+const mel=[392,466,523,466,349,392,440,330,392,523,494,370,349,466,392,330],bass=[131,117,147,110,131,98,123,110];
+function music(){if(!running||paused)return;let i=musicStep++;note(mel[i%mel.length],.2,'triangle',.055,0,true);if(i%2===0)note(bass[(i/2)%bass.length|0],.35,'sine',.04,0,true);if(i%4===2)note(mel[(i+3)%mel.length]*2,.05,'square',.012,.08,true)}
+function startMusic(){stopMusic();musicStep=0;music();musicTimer=setInterval(music,320)}function stopMusic(){if(musicTimer){clearInterval(musicTimer);musicTimer=null}}
+function loop(t){if(!running||paused)return;let dt=last?t-last:16;last=t;update(dt);draw(t);requestAnimationFrame(loop)}
+function start(){reset();running=true;paused=false;last=0;intro.style.display='none';audio();startMusic();requestAnimationFrame(loop)}
+document.getElementById('start').onclick=start;
+document.getElementById('pause').onclick=()=>{if(!running)return;paused=!paused;document.getElementById('pause').textContent=paused?'▶':'Ⅱ';if(paused)stopMusic();else{last=0;startMusic();requestAnimationFrame(loop)}};
+function setY(e){let r=cv.getBoundingClientRect();p.targetY=(e.clientY-r.top)/S}
+cv.addEventListener('pointerdown',e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);setY(e)});cv.addEventListener('pointermove',e=>{if(e.buttons)setY(e)});
+addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='w')p.targetY-=55;if(e.key==='ArrowDown'||e.key==='s')p.targetY+=55});
+reset();draw(0);
+</script>
+</body>
+</html>
